@@ -5694,7 +5694,7 @@ def compute_minima_groups_vectorized(res, uncer, fitOnly, chi2, ignore):
     ignore : list
         Updated, includes all grouped indices.
     """
-    print("Using vectorized unique minima function.")
+    #print("Using vectorized unique minima function.")
 
     n = len(res)
 
@@ -5761,7 +5761,6 @@ def compute_minima_groups_vectorized(res, uncer, fitOnly, chi2, ignore):
 
 def analyseGrid(fits, expl, debug=False, verbose=1, deltaChi2=None):
     global _prog_N, _prog_Nmax, _prog_t0, _prog_last
-    vectorize_minima = True    
     res = []
     bad = []
     errTooLarge = []
@@ -5857,7 +5856,8 @@ def analyseGrid(fits, expl, debug=False, verbose=1, deltaChi2=None):
     if verbose or debug:
         print(time.asctime()+': making list of unique minima...')
 
-    if vectorize_minima:
+    try:
+        print("Using vectorized minima function")
         tmp, map, ignore = compute_minima_groups_vectorized(
             res=res,
             uncer=uncer,
@@ -5865,7 +5865,8 @@ def analyseGrid(fits, expl, debug=False, verbose=1, deltaChi2=None):
             chi2=chi2,
             ignore=ignore,   # modifications returned, but also modified in place
         )
-    else:
+    except:
+        print("Using vectorized minima function failed. Falling back to original.")
         if len(res)>1000:
             _prog_N = 1
             _prog_Nmax = len(res)
@@ -6072,9 +6073,11 @@ def showGrid(
             ),
         )
     else:
-        dy = np.ptp(iy) / np.sqrt(len(iy))
+        dy = np.divide(np.ptp(iy),np.sqrt(len(iy)))
         IY = np.linspace(
-            np.min(iy) - dy / 2, np.max(iy) + dy / 2, S * int(np.ptp(iy) / dy + 1)
+            np.min(iy) - np.divide(dy, 2), 
+            np.max(iy) + np.divide(dy, 2), 
+            S * np.divide(np.ptp(iy) / dy + 1).astype(int),
         )
 
     if type(vmax) == str:
