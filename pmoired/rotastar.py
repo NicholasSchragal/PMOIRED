@@ -8,6 +8,10 @@ from astropy import constants as CONST
 from astropy import units as U
 import urllib, os, glob, time, pickle
 
+from functools import wraps
+from inspect import signature
+from collections.abc import Mapping
+
 _aknowledge = {'rotastar': True} 
 
 try:
@@ -556,6 +560,107 @@ def addFluxImu(star, wl, plot=False, verbose=False, plines=None, spectralGrid=No
     return star
 
 Ncolat= 51
+
+# Written by GPT6 Luna to cache results from Vrota for companion searching
+def freeze(value):
+    if isinstance(value, np.ndarray):
+        if value.dtype.hasobject:
+            contents = freeze(value.tolist())
+        else:
+            contents = np.ascontiguousarray(value).tobytes()
+
+        return ("ndarray", value.dtype, value.shape, contents)
+
+    if isinstance(value, list):
+        return ("list", tuple(freeze(item) for item in value))
+
+    if isinstance(value, tuple):
+        return ("tuple", tuple(freeze(item) for item in value))
+
+    if isinstance(value, dict):
+        return ("dict", frozenset(
+            (freeze(key), freeze(item)) for key, item in value.items()
+        ))
+
+    if isinstance(value, set):
+        return ("set", frozenset(freeze(item) for item in value))
+
+    try:
+        hash(value)
+    except TypeError as exc:
+        raise TypeError(
+            f"Don't know how to make {type(value).__name__} hashable for caching"
+        ) from exc
+
+    return value
+
+# Written by GPT6 Luna to cache results from Vrota for companion searching
+def memorize_relevant_params(relevant_key_patterns, params_name="param"):
+    patterns = tuple(relevant_key_patterns)
+
+    def decorator(func):
+        sig = signature(func)
+        if params_name not in sig.parameters:
+            raise ValueError(
+                f"{func.__name__} has no parameter named {params_name!r}"
+            )
+
+        cache = {}
+
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            bound = sig.bind(*args, **kwargs)
+            bound.apply_defaults()
+
+            params = bound.arguments[params_name]
+            if not isinstance(params, Mapping):
+                raise TypeError(f"{params_name!r} must be a mapping")
+
+            relevant_params = {
+                key: value
+                for key, value in params.items()
+                if isinstance(key, str)
+                and any(pattern in key for pattern in patterns)
+            }
+
+            key_arguments = dict(bound.arguments)
+            key_arguments[params_name] = relevant_params
+            cache_key = freeze(key_arguments)
+
+            if cache_key not in cache:
+                cache[cache_key] = func(*args, **kwargs)
+                print("Recomputing")
+            return cache[cache_key]
+
+        return wrapper
+
+    return decorator
+
+rr_params = (
+    "beta",
+    "vpuls",
+    "vgamma",
+    "vamp",
+# These have been excluded for the purposes of companion searching
+#    "x",
+#    "y",
+    "Rpole",
+    "diampole",
+    "dist",
+    "mass",
+    "omega",
+    "Req",
+    "diameq",
+    "Tpole",
+    "incl",
+    "projang",
+    "pline_",
+    "line_",
+    "spectral grid",
+    ""
+)
+
+@memorize_relevant_params(relevant_key_patterns=rr_params)
 def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None, imX=0, imY=0, imN=None,):
     """
     compute complex visibilities for rotating star
