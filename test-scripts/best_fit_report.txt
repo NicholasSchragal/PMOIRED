@@ -1,0 +1,78 @@
+Best-fit results, ellipse gridFit, switch off vs on
+Source: test-scripts/suite/*.pkl (written by equiv_suite.py)
+
+==============================================================================
+CASE: ellipse_all
+
+  switch off   chi2 = 1275.175111   (time 50.3 s, 16 minima)
+    parameter                  best      uncertainty
+    incl               -45.88388704       0.20750638
+    projang            -62.04912246       0.34200673
+    ud                   1.37882120       0.00396700
+
+  switch on   chi2 = 1275.175111   (time 14.9 s, 16 minima)
+    parameter                  best      uncertainty
+    incl               -45.88388704       0.20750638
+    projang            -62.04912246       0.34200673
+    ud                   1.37882120       0.00396700
+
+==============================================================================
+CASE: ellipse_MIRCX.2024Sep26
+
+  switch off   chi2 = 1415.247197   (time 16.3 s, 23 minima)
+    parameter                  best      uncertainty
+    incl               118.36778061       0.27109266
+    projang            -58.29553713       0.30562593
+    ud                   1.84530243       0.01230902
+
+  switch on   chi2 = 1415.247197   (time 3.9 s, 23 minima)
+    parameter                  best      uncertainty
+    incl               118.36778061       0.27109266
+    projang            -58.29553713       0.30562593
+    ud                   1.84530243       0.01230902
+
+==============================================================================
+CASE: ellipse_MIRCX.2024Dec22
+
+  switch off   chi2 = 1763.301639   (time 12.6 s, 18 minima)
+    parameter                  best      uncertainty
+    incl               -41.44493127       0.50635302
+    projang            111.96011280       0.87393415
+    ud                   1.25941565       0.00711267
+
+  switch on   chi2 = 1763.301639   (time 2.7 s, 18 minima)
+    parameter                  best      uncertainty
+    incl               -41.44493127       0.50635302
+    projang            111.96011280       0.87393415
+    ud                   1.25941565       0.00711267
+
+==============================================================================
+CASE: ellipse_MYSTIC.2024Sep26
+
+  switch off   chi2 = 587.766923   (time 10.5 s, 21 minima)
+    parameter                  best      uncertainty
+    incl               -64.19749480       0.17552752
+    projang            -58.36727671       0.21853540
+    ud                   2.19815777       0.01074810
+
+  switch on   chi2 = 587.766923   (time 3.6 s, 21 minima)
+    parameter                  best      uncertainty
+    incl               -64.19749480       0.17552752
+    projang            -58.36727671       0.21853540
+    ud                   2.19815777       0.01074810
+
+==============================================================================
+CASE: ellipse_MYSTIC.2024Dec22
+
+  switch off   chi2 = 932.526620   (time 11.1 s, 21 minima)
+    parameter                  best      uncertainty
+    incl                35.24876381       0.47480221
+    projang            -71.54118528       0.91307487
+    ud                   1.28623415       0.00495004
+
+  switch on   chi2 = 932.526620   (time 3.2 s, 21 minima)
+    parameter                  best      uncertainty
+    incl                35.24876381       0.47480221
+    projang            -71.54118528       0.91307487
+    ud                   1.28623415       0.00495004
+

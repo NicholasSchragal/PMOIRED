@@ -28,6 +28,8 @@ import scipy.stats
 from astropy import constants
 
 import pmoired.dpfit as dpfit
+from pmoired import _speedup
+from pmoired._speedup import _speedup_enabled
 import pmoired.dw as dw
 import pmoired.oifits as oifits
 import pmoired.rotastar as rotastar
@@ -3434,6 +3436,19 @@ def _applyWlKernel(res, debug=False, fullWlRange=False, wlKernel=None, noT3=Fals
 
     if "OI_VIS" in res:
         for k in res["OI_VIS"].keys(): # for each baseline
+            if _speedup_enabled():
+                # -- batched phasor average over all rows at once
+                tmp = _speedup.convolve_rows(
+                    res["OI_VIS"][k]["|V|"][:, w]*np.exp(np.pi*1j*res["OI_VIS"][k]["PHI"][:, w]/180), ker)
+                res["OI_VIS"][k]["|V|"][:, w] = np.abs(tmp)
+                res["OI_VIS"][k]["PHI"][:, w] = np.angle(tmp)*180/np.pi
+                if "DVIS" in res.keys() and "DPHI" in res["DVIS"][k]:
+                    res["DVIS"][k]["DPHI"][:, w] = _speedup.convolve_rows(
+                        res["DVIS"][k]["DPHI"][:, w], ker)
+                if "DVIS" in res.keys() and "|V|" in res["DVIS"][k]:
+                    res["DVIS"][k]["|V|"][:, w] = _speedup.convolve_rows(
+                        res["DVIS"][k]["N|V|"][:, w], ker)
+                continue
             for i in range(res["OI_VIS"][k]["|V|"].shape[0]):
                 #res["OI_VIS"][k]["|V|"][i][w] = conv(res["OI_VIS"][k]["|V|"][i][w])
                 #res["OI_VIS"][k]["PHI"][i][w] = conv(res["OI_VIS"][k]["PHI"][i][w])
@@ -3461,6 +3476,14 @@ def _applyWlKernel(res, debug=False, fullWlRange=False, wlKernel=None, noT3=Fals
 
     if "OI_VIS2" in res:
         for k in res["OI_VIS2"].keys():
+            if _speedup_enabled():
+                # -- batched over all rows at once (see pmoired/_speedup.py)
+                res["OI_VIS2"][k]["V2"][:, w] = _speedup.convolve_rows(
+                    res["OI_VIS2"][k]["V2"][:, w], ker)
+                if "DVIS2" in res.keys() and "NV2" in res["DVIS2"][k]:
+                    res["DVIS2"][k]["NV2"][:, w] = _speedup.convolve_rows(
+                        res["DVIS2"][k]["NV2"][:, w], ker)
+                continue
             for i in range(res["OI_VIS2"][k]["V2"].shape[0]):
                 res["OI_VIS2"][k]["V2"][i][w] = conv(res["OI_VIS2"][k]["V2"][i][w])
                 if "DVIS2" in res.keys() and "NV2" in res["DVIS2"][k]:
@@ -3468,6 +3491,13 @@ def _applyWlKernel(res, debug=False, fullWlRange=False, wlKernel=None, noT3=Fals
 
     if not noT3 and "OI_T3" in res:
         for k in res["OI_T3"].keys():
+            if _speedup_enabled():
+                # -- batched phasor average over all rows at once
+                tmp = _speedup.convolve_rows(
+                    res["OI_T3"][k]["T3AMP"][:, w]*np.exp(np.pi*1j*res["OI_T3"][k]["T3PHI"][:, w]/180), ker)
+                res["OI_T3"][k]["T3AMP"][:, w] = np.abs(tmp)
+                res["OI_T3"][k]["T3PHI"][:, w] = np.angle(tmp)*180/np.pi
+                continue
             for i in range(res["OI_T3"][k]["MJD"].shape[0]):
                 #res["OI_T3"][k]["T3PHI"][i][w] = conv(res["OI_T3"][k]["T3PHI"][i][w])
                 #res["OI_T3"][k]["T3AMP"][i][w] = conv(res["OI_T3"][k]["T3AMP"][i][w])
@@ -5849,100 +5879,6 @@ def gridFitOI(
     #    res = analyseGrid(res, expl, verbose=1)
     return res
 
-def compute_minima_groups_vectorized(res, uncer, fitOnly, chi2, ignore):
-    """
-    This function was written by ChatGPT in order to accelerate the computation of the "d" array (when finding unique minima) located in the analyseGrid funciton below. I have implemented this with a toggle at the top of the analyseGrid function to enable or disable this function replacement.
-
-    Compute grouping of nearby minima using vectorized NumPy operations.
-    Preserves PMOIRED logic exactly, but runs ~50–150× faster.
-
-    Parameters
-    ----------
-    res : list of dict
-        Each dict contains a "best" dict of best-fit parameters.
-    uncer : list of dict
-        Same structure as res["uncer"].
-    fitOnly : list of list of str
-        Parameter names used in the fit for each solution (usually identical).
-    chi2 : array-like
-        Chi-square values for each solution.
-    ignore : list (modified in place!)
-        Indices to skip; filled with grouped minima.
-
-    Returns
-    -------
-    tmp : list
-        Selected representative minima.
-    map_out : dict
-        map_out[i] = list of indices belonging to the same group as i.
-    ignore : list
-        Updated, includes all grouped indices.
-    """
-    #print("Using vectorized unique minima function.")
-
-    n = len(res)
-
-    # --- determine parameter order (PMOIRED logic: lists *should* be identical)
-    param_list = fitOnly[0]
-    P = len(param_list)
-
-    # --- convert dictionaries into arrays for vectorization
-    best_arr = np.array([[r["best"][p] for p in param_list] for r in res])
-    uncer_arr = np.array([[u[p] for p in param_list] for u in uncer])
-
-    chi2 = np.asarray(chi2)
-
-    # --- prep output structures
-    tmp = []
-    map_out = {}
-
-    # initial keep list = everything not ignored
-    keep = np.setdiff1d(np.arange(n), ignore).tolist()
-
-    # --- main loop (same logic as PMOIRED)
-    for i in range(n):
-        if i in ignore:
-            continue
-
-        # Extract i-th row
-        bi = best_arr[i]
-        ui = uncer_arr[i]
-
-        # Convert keep to array for vectorized selection
-        kj = np.array(keep)
-        bj = best_arr[kj]
-        uj = uncer_arr[kj]
-
-        # --- vectorized distance computation ---
-        # (bj - bi)^2 / (ui * uj)
-        num = (bj - bi)**2
-        den = (ui * uj)
-        d = np.nanmean(num / den, axis=1)
-
-        # PMOIRED condition: (mean distance / Nparams) < 1
-        w = (d / P) < 1
-
-        # indices within "keep" that match condition
-        sel = kj[w]
-
-        # pick the one with minimum chi2 (PMOIRED logic)
-        if len(sel) > 0:
-            jbest = sel[np.nanargmin(chi2[sel])]
-            tmp.append(res[jbest].copy())
-            tmp[-1]["index"] = i
-
-        # bookkeeping
-        map_out[i] = sel.tolist()
-        ignore.extend(sel.tolist())
-
-        # remove them from keep
-        for j in sel:
-            if j in keep:
-                keep.remove(j)
-
-    return tmp, map_out, ignore
-
-
 def analyseGrid(fits, expl, debug=False, verbose=1, deltaChi2=None):
     global _prog_N, _prog_Nmax, _prog_t0, _prog_last
     res = []
@@ -6042,17 +5978,16 @@ def analyseGrid(fits, expl, debug=False, verbose=1, deltaChi2=None):
     if verbose or debug:
         print(time.asctime()+': making list of unique minima...')
 
-    try:
-        print("Using vectorized minima function")
-        tmp, map, ignore = compute_minima_groups_vectorized(
+    use_vectorized = _speedup_enabled() and _speedup.same_fitOnly(fitOnly)
+    if use_vectorized:
+        tmp, map, ignore = _speedup.compute_minima_groups_vectorized(
             res=res,
             uncer=uncer,
             fitOnly=fitOnly,
             chi2=chi2,
             ignore=ignore,   # modifications returned, but also modified in place
         )
-    except:
-        print("Using vectorized minima function failed. Falling back to original.")
+    else:
         if len(res)>1000:
             _prog_N = 1
             _prog_Nmax = len(res)
