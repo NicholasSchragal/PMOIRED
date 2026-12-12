@@ -109,3 +109,93 @@ def same_fitOnly(fitOnly):
         return True
     first = list(fitOnly[0])
     return all(list(f) == first for f in fitOnly)
+
+
+# ---------------------------------------------------------------------------
+# Per-component VsingleOI cache (used by VmodelOI for multi-component models)
+# ---------------------------------------------------------------------------
+
+import copy as _copy
+from collections import OrderedDict as _OrderedDict
+
+_VSINGLE_CACHE_SIZE = 32
+_vsingle_cache = _OrderedDict()  # key -> (oi_ref, result)
+
+
+def _freeze(v):
+    """Hashable, exact representation of a parameter value. Raises TypeError if not possible."""
+    if isinstance(v, np.ndarray):
+        return ("ndarray", v.dtype.str, v.shape, v.tobytes())
+    if isinstance(v, dict):
+        return ("dict", tuple(sorted((k, _freeze(x)) for k, x in v.items())))
+    if isinstance(v, (list, tuple)):
+        return (type(v).__name__, tuple(_freeze(x) for x in v))
+    if isinstance(v, (str, bytes, bool, int, float, complex, type(None))):
+        return (type(v).__name__, v)
+    if isinstance(v, np.generic):
+        return ("npgeneric", v.dtype.str, v.tobytes())
+    raise TypeError("unhashable parameter type: %s" % type(v))
+
+
+def _cache_bypass(param, kwargs):
+    """True if the call depends on state that the key cannot capture."""
+    if kwargs.get("debug") or kwargs.get("timeit"):
+        return True
+    if kwargs.get("allParams") is not None:
+        # spectra may reference other components through allParams
+        if any("SPECTRUM" in str(v) for v in param.values() if isinstance(v, str)):
+            return True
+    # sparse images use module-level state (_sparse_image) that the key cannot see
+    for k, v in param.items():
+        if "sparse" in k or (isinstance(v, str) and "sparse" in v.lower()):
+            return True
+    return False
+
+
+def _cache_key(param, kwargs):
+    keys = (
+        "noT3", "_dwl", "_ffrac", "imFov", "imPix", "imX", "imY",
+        "imMJD", "fullOutput",
+    )
+    return (
+        _freeze(param),
+        tuple((k, _freeze(kwargs.get(k))) for k in keys),
+    )
+
+
+def cached_VsingleOI(fn, oi, param, **kwargs):
+    """
+    Return fn(oi, param, **kwargs) from a 32-entry cache.
+
+    Hits and misses both return a deep copy, because callers modify the
+    returned dict in place. Entries are keyed on the parameter values and the
+    call options, and on identity of `oi`. A hit moves the entry to the most
+    recent position, so frequently reused components stay in the cache.
+
+    Calls that depend on hidden state are not cached: debug and timeit output,
+    sparse images, and spectra that reference other components.
+    """
+    if _cache_bypass(param, kwargs):
+        return fn(oi, param, **kwargs)
+    try:
+        key = _cache_key(param, kwargs)
+        hash(key)
+    except TypeError:
+        return fn(oi, param, **kwargs)
+
+    full_key = (id(oi), key)
+    hit = _vsingle_cache.get(full_key)
+    if hit is not None and hit[0] is oi:
+        _vsingle_cache.move_to_end(full_key)
+        return _copy.deepcopy(hit[1])
+
+    result = fn(oi, param, **kwargs)
+    _vsingle_cache[full_key] = (oi, _copy.deepcopy(result))
+    _vsingle_cache.move_to_end(full_key)
+    while len(_vsingle_cache) > _VSINGLE_CACHE_SIZE:
+        _vsingle_cache.popitem(last=False)
+    return _copy.deepcopy(result)
+
+
+def clear_vsingle_cache():
+    _vsingle_cache.clear()

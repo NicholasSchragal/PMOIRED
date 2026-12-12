@@ -2931,6 +2931,11 @@ def VmodelOI(
 
     # -- for each components:
     t0 = time.time()
+    _vsingle = (
+        (lambda *a, **k: _speedup.cached_VsingleOI(VsingleOI, *a, **k))
+        if _speedup_enabled()
+        else VsingleOI
+    )
     for c in comp:
         # print(c)
         tc = time.time()
@@ -2949,7 +2954,7 @@ def VmodelOI(
             _dwl, _ffrac = 0.0, 1.0
         if res == {}:
             # -- initialise
-            res = VsingleOI(
+            res = _vsingle(
                 oi,
                 _param,
                 imFov=imFov,
@@ -3040,7 +3045,7 @@ def VmodelOI(
             m = {}
         else:
             # -- combine model with other components
-            m = VsingleOI(
+            m = _vsingle(
                 oi,
                 _param,
                 imFov=imFov,
