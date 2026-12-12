@@ -29,7 +29,7 @@ from astropy import constants
 
 import pmoired.dpfit as dpfit
 from pmoired import _speedup
-from pmoired._speedup import _speedup_enabled
+from pmoired._speedup import _speedup_enabled, _feature_enabled
 import pmoired.dw as dw
 import pmoired.oifits as oifits
 import pmoired.rotastar as rotastar
@@ -2933,7 +2933,7 @@ def VmodelOI(
     t0 = time.time()
     _vsingle = (
         (lambda *a, **k: _speedup.cached_VsingleOI(VsingleOI, *a, **k))
-        if _speedup_enabled()
+        if _feature_enabled("vsingleoi")
         else VsingleOI
     )
     for c in comp:
@@ -3441,7 +3441,7 @@ def _applyWlKernel(res, debug=False, fullWlRange=False, wlKernel=None, noT3=Fals
 
     if "OI_VIS" in res:
         for k in res["OI_VIS"].keys(): # for each baseline
-            if _speedup_enabled():
+            if _feature_enabled("convolution"):
                 # -- batched phasor average over all rows at once
                 tmp = _speedup.convolve_rows(
                     res["OI_VIS"][k]["|V|"][:, w]*np.exp(np.pi*1j*res["OI_VIS"][k]["PHI"][:, w]/180), ker)
@@ -3481,7 +3481,7 @@ def _applyWlKernel(res, debug=False, fullWlRange=False, wlKernel=None, noT3=Fals
 
     if "OI_VIS2" in res:
         for k in res["OI_VIS2"].keys():
-            if _speedup_enabled():
+            if _feature_enabled("convolution"):
                 # -- batched over all rows at once (see pmoired/_speedup.py)
                 res["OI_VIS2"][k]["V2"][:, w] = _speedup.convolve_rows(
                     res["OI_VIS2"][k]["V2"][:, w], ker)
@@ -3496,7 +3496,7 @@ def _applyWlKernel(res, debug=False, fullWlRange=False, wlKernel=None, noT3=Fals
 
     if not noT3 and "OI_T3" in res:
         for k in res["OI_T3"].keys():
-            if _speedup_enabled():
+            if _feature_enabled("convolution"):
                 # -- batched phasor average over all rows at once
                 tmp = _speedup.convolve_rows(
                     res["OI_T3"][k]["T3AMP"][:, w]*np.exp(np.pi*1j*res["OI_T3"][k]["T3PHI"][:, w]/180), ker)
@@ -5983,7 +5983,7 @@ def analyseGrid(fits, expl, debug=False, verbose=1, deltaChi2=None):
     if verbose or debug:
         print(time.asctime()+': making list of unique minima...')
 
-    use_vectorized = _speedup_enabled() and _speedup.same_fitOnly(fitOnly)
+    use_vectorized = _feature_enabled("minima") and _speedup.same_fitOnly(fitOnly)
     if use_vectorized:
         tmp, map, ignore = _speedup.compute_minima_groups_vectorized(
             res=res,

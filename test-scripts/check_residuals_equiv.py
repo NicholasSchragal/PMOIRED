@@ -17,10 +17,11 @@ from pmoired import oimodels  # noqa: E402
 
 
 def set_switch(on):
+    # clear per-feature switches too, so an outer environment cannot leak in
+    for v in ("PMOIRED_SPEEDUP", "CONVOLUTION_SPEEDUP", "VSINGLEOI_SPEEDUP", "MINIMA_SPEEDUP"):
+        os.environ.pop(v, None)
     if on:
         os.environ["PMOIRED_SPEEDUP"] = "1"
-    else:
-        os.environ.pop("PMOIRED_SPEEDUP", None)
 
 
 oi = load()

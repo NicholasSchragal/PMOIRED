@@ -15,6 +15,25 @@ def _speedup_enabled():
     return os.environ.get("PMOIRED_SPEEDUP", "0") == "1"
 
 
+# Per-feature switches. Each is read here and only here.
+#   PMOIRED_SPEEDUP=1       turns on every feature that is not set explicitly
+#   <FEATURE>=1             turns that feature on, even if PMOIRED_SPEEDUP is unset
+#   <FEATURE>=0             turns that feature off, even if PMOIRED_SPEEDUP=1
+_FEATURE_VARS = {
+    "convolution": "CONVOLUTION_SPEEDUP",
+    "vsingleoi": "VSINGLEOI_SPEEDUP",
+    "minima": "MINIMA_SPEEDUP",
+}
+
+
+def _feature_enabled(feature):
+    """True if the named speedup feature should run. See _FEATURE_VARS."""
+    own = os.environ.get(_FEATURE_VARS[feature])
+    if own is not None:
+        return own == "1"
+    return _speedup_enabled()
+
+
 # ---------------------------------------------------------------------------
 # Spectral convolution (used by _applyWlKernel)
 # ---------------------------------------------------------------------------
