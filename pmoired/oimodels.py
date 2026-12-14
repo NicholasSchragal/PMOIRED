@@ -5985,14 +5985,24 @@ def analyseGrid(fits, expl, debug=False, verbose=1, deltaChi2=None):
 
     use_vectorized = _feature_enabled("minima") and _speedup.same_fitOnly(fitOnly)
     if use_vectorized:
-        tmp, map, ignore = _speedup.compute_minima_groups_vectorized(
-            res=res,
-            uncer=uncer,
-            fitOnly=fitOnly,
-            chi2=chi2,
-            ignore=ignore,   # modifications returned, but also modified in place
-        )
-    else:
+        try:
+            # fresh list: the fast path edits its argument in place, so a
+            # failure must not leave a partly filled `ignore` behind
+            _tmp, _map, _ignore = _speedup.compute_minima_groups_vectorized(
+                res=res,
+                uncer=uncer,
+                fitOnly=fitOnly,
+                chi2=chi2,
+                ignore=[],
+            )
+            tmp, map, ignore = _tmp, _map, _ignore
+        except Exception as e:
+            # fall back to the original loop below
+            use_vectorized = False
+            if verbose or debug:
+                print("minima speedup failed (%s: %s); using original loop"
+                      % (type(e).__name__, e))
+    if not use_vectorized:
         if len(res)>1000:
             _prog_N = 1
             _prog_Nmax = len(res)

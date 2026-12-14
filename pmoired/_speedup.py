@@ -74,6 +74,9 @@ def compute_minima_groups_vectorized(res, uncer, fitOnly, chi2, ignore):
     Returns (tmp, map_out, ignore). ignore is modified in place.
     """
     n = len(res)
+    if n == 0:
+        # no fits: nothing to group (fitOnly[0] below would raise IndexError)
+        return [], {}, ignore
 
     param_list = fitOnly[0]
     P = len(param_list)
