@@ -5777,7 +5777,23 @@ def gridFitOI(
     if not microprogress is None:
         microprogress.progress(0)
 
-    if multi:
+    _Nb = _speedup.batch_pool_size(multi, N, MAX_THREADS) if multi else 0
+    if multi and _feature_enabled("gridfit_batch") and _speedup.batch_plan(N, _Nb) is not None:
+        # -- batched dispatch (GRIDFIT_BATCH_SPEEDUP), see _speedup.run_batched
+        if verbose:
+            print(time.asctime() + ": running", N, "fits on", _Nb, "processes (batched)")
+        t = time.time()
+        if dLimParam is None:
+            tasks = [((PARAM[i],), dict(kwargs, iter=i)) for i in range(N)]
+            fn = tryfitOI
+        else:
+            tasks = [((PARAM[i], dLimParam), {"nsigma": dLimSigma}) for i in range(N)]
+            fn = limitOI
+        res = _speedup.run_batched(fn, oi, tasks, _Nb, on_done=progress if verbose else None)
+        res = [r for r in res if r != {}]
+        if verbose:
+            progress(finish=True)
+    elif multi:
         if type(multi) != int:
             # Np = min(multiprocessing.cpu_count(), N)
             Np = min(MAX_THREADS, N)

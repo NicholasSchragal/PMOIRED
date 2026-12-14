@@ -5,6 +5,8 @@ PMOIRED_SPEEDUP=1. With PMOIRED_SPEEDUP unset or 0, the original code runs.
 Existing modules only call into this file through thin `if` switches.
 """
 
+import math
+import multiprocessing
 import os
 
 import numpy as np
@@ -23,7 +25,12 @@ _FEATURE_VARS = {
     "convolution": "CONVOLUTION_SPEEDUP",
     "vsingleoi": "VSINGLEOI_SPEEDUP",
     "minima": "MINIMA_SPEEDUP",
+    "gridfit_batch": "GRIDFIT_BATCH_SPEEDUP",
 }
+
+
+# Features that stay off under PMOIRED_SPEEDUP=1 and need their own switch set to 1.
+_OPT_IN = {"gridfit_batch"}
 
 
 def _feature_enabled(feature):
@@ -31,6 +38,8 @@ def _feature_enabled(feature):
     own = os.environ.get(_FEATURE_VARS[feature])
     if own is not None:
         return own == "1"
+    if feature in _OPT_IN:
+        return False
     return _speedup_enabled()
 
 
@@ -221,3 +230,72 @@ def cached_VsingleOI(fn, oi, param, **kwargs):
 
 def clear_vsingle_cache():
     _vsingle_cache.clear()
+
+
+# ---------------------------------------------------------------------------
+# Batched gridFit dispatch (GRIDFIT_BATCH_SPEEDUP)
+# ---------------------------------------------------------------------------
+
+# Batch size is floor(N**BATCH_POWER), but never below BATCH_MIN_SIZE.
+# BATCH_POWER = 1/2 is the current setting. 1/3 and 2/3 are not tested yet.
+BATCH_POWER = 0.5
+BATCH_MIN_SIZE = 10
+
+
+def batch_pool_size(multi, N, max_threads):
+    """Pool size gridFitOI uses: min(multi, N) if multi is an int, else min(max_threads, N)."""
+    if type(multi) != int:
+        return min(max_threads, N)
+    return min(multi, N)
+
+
+def batch_plan(N, n_cores, min_batch=BATCH_MIN_SIZE, power=BATCH_POWER):
+    """
+    Return (size, n_batches, last_size) for N fits on n_cores workers, or None
+    if N < n_cores * min_batch (then the fits are dispatched one by one).
+    size = max(min_batch, floor(N**power)); the last batch holds the remainder.
+    """
+    if N <= 0 or n_cores <= 0 or N < n_cores * min_batch:
+        return None
+    r = float(N) ** power
+    r_round = round(r)
+    if abs(r - r_round) < 1e-9:  # guard e.g. 1e6 ** (1/3) = 99.999...
+        r = r_round
+    size = max(min_batch, int(math.floor(r)))
+    n_batches = -(-N // size)  # ceil
+    last = N - (n_batches - 1) * size
+    return size, n_batches, last
+
+
+def _run_batch(func, oi, chunk):
+    """Worker side: run every fit of one batch on a single unpickled copy of oi."""
+    return [func(oi, *args, **kwargs) for args, kwargs in chunk]
+
+
+def _batch_callback(n, on_done):
+    def cb(_result):
+        for _ in range(n):
+            on_done()
+    return cb
+
+
+def run_batched(func, oi, tasks, n_cores, on_done=None):
+    """
+    Run tasks, a list of (args, kwargs), as batches on one Pool of n_cores.
+    Each task calls func(oi, *args, **kwargs). Results are returned in task
+    order. on_done() is called once per finished fit (for progress display).
+    Caller must check batch_plan(...) is not None first.
+    """
+    size, n_batches, _last = batch_plan(len(tasks), n_cores)
+    pool = multiprocessing.Pool(n_cores)
+    handles = []
+    for b in range(n_batches):
+        chunk = tasks[b * size : (b + 1) * size]
+        cb = None if on_done is None else _batch_callback(len(chunk), on_done)
+        handles.append(pool.apply_async(_run_batch, (func, oi, chunk), callback=cb))
+    pool.close()
+    pool.join()
+    out = []
+    for h in handles:
+        out.extend(h.get(timeout=1))
+    return out
